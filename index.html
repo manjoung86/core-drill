@@ -300,9 +300,10 @@
   let sizeMul = 1, sizeT = 0, pierceT = 0, laserT = 0, shotT = 0, shake = 0;
   let timer = 0;                    // ready·clear·over 상태에서 쓰는 시간
   let idleT = 0;                    // 마지막으로 벽돌을 깬 뒤 지난 시간
-  // 러시: 한 스테이지가 2분을 넘기면 강한 무기를 쏟아부어 빨리 끝낸다
-  const RUSH_AT = 120, FINAL_AT = 150;
-  let levelT = 0, rush = 0, rushT = 0;
+  // 아이템 점진 증가: 스테이지 시간이 흐를수록 아이템이 많아져 빨리 끝난다
+  const RAIN_FROM = 40;
+  let levelT = 0, rainT = 0;
+  const itemBoost = () => 1 + levelT / 30;      // 깰 때 아이템 확률 배율: 0초 1배, 1분 3배, 2분 5배
   let missedThisLevel = false, clearGain = 0;   // 스피드·노미스 클리어 보너스 계산용
   let gems = [], gemOf = new Map();             // 벽돌밭에 박힌 아이템과, 칸 번호 → 아이템
   // 연출: 튀어나오는 글자, 퍼지는 링, 깨진 칸 번쩍임, 클리어 연쇄 폭발
@@ -594,7 +595,7 @@
       if (grid[i] === GREEN) totalGreen++;
     }
     broken = 0; milestone = 0;
-    levelT = 0; rush = 0; rushT = 0; missedThisLevel = false;
+    levelT = 0; rainT = 0; missedThisLevel = false;
     placeGems(rnd);
     paintField();
   }
@@ -814,7 +815,7 @@
     if (milestone < 3 && left > 0 && left <= lastN()){ milestone = 3; pop("LAST " + left + "!", W / 2, fieldMidY() + 40, 26, "#ffffff", 1.3); haptic(1); }
     brickBlip();
     // 우연히 나오는 아이템은 줄였다(40%). 아이템은 주로 박힌 자리를 파고들어 얻는다
-    if (Math.random() < D.drop * 0.4 * CELL * CELL / 144 && drops.length < 8){   // 면적당 확률은 해상도와 무관
+    if (Math.random() < D.drop * 0.4 * itemBoost() * CELL * CELL / 144 && drops.length < 12){   // 면적당 확률은 해상도와 무관
       const r = Math.random();
       const kind = Math.random() < D.bad ? "shrink" : pickGood(r);
       drops.push({ x: (i % COLS) * CELL + CELL / 2, y: ((i / COLS) | 0) * CELL + TOP + CELL / 2, kind });
@@ -1145,7 +1146,7 @@
 
     // 패들
     const half = paddle.w / 2;
-    if (settings.auto) autoControl(dt);
+    if (settings.auto && !drag) autoControl(dt);
     else {
       if (keyL) paddle.target -= 460 * dt;
       if (keyR) paddle.target += 460 * dt;
@@ -1160,23 +1161,14 @@
       return;
     }
 
-    // 러시: 2분이 지나면 3초마다, 2분 30초가 지나면 1.5초마다 강한 무기가 떨어진다
+    // 아이템은 시간이 갈수록 많아진다: 깰 때 나오는 확률이 오르고(itemBoost),
+    // 40초부터는 아이템이 떨어지기 시작해 간격이 9초에서 1.2초까지 점점 짧아지며 센 무기 비중도 커진다
     levelT += dt;
-    if (rush < 1 && levelT > RUSH_AT){
-      rush = 1; missiles = Math.min(MISSILE_MAX, missiles + 1);
-      pop("RUSH TIME!", W / 2, fieldMidY(), 32, "#ffc400", 1.8);
-      shake = Math.max(shake, 10); fireworks(3); haptic(2);
-      fanfare([392, 523, 659, 784], 80);
-    }
-    if (rush < 2 && levelT > FINAL_AT){
-      rush = 2; missiles = MISSILE_MAX;
-      pop("FINAL BLAST!", W / 2, fieldMidY(), 34, "#ff1744", 1.8);
-      shake = Math.max(shake, 14); fireworks(5); haptic(3);
-      fanfare([523, 659, 784, 1047], 70);
-    }
-    if (rush && (rushT -= dt) <= 0){
-      rushT = rush === 1 ? 3 : 1.5;
-      const kinds = ["mega", "laser", "missile", "mega", "plus3"];
+    if (levelT > RAIN_FROM && (rainT -= dt) <= 0){
+      const k = levelT - RAIN_FROM;
+      rainT = Math.max(1.2, 9 - k / 15);
+      const strong = Math.random() < Math.min(0.55, k / 220);
+      const kinds = strong ? ["mega", "missile", "mega"] : ["plus3", "laser", "pierce", "plus3"];
       drops.push({ x: 30 + Math.random() * (W - 60), y: TOP + ROWS * CELL + ITEM_R, kind: kinds[(Math.random() * kinds.length) | 0] });
     }
 
@@ -1411,9 +1403,7 @@
     const by = H - safeBot - 14, bw = W - 28;
     const prog = clamp(broken / (totalGreen * CLEAR_AT), 0, 1);
     ctx.fillStyle = COL.track; roundRect(14, by, bw, 4, 2);
-    // 러시 중에는 진행 바가 금색·빨간색으로 깜빡인다
-    const barCol = rush ? (Math.floor(performance.now() / 150) % 2 ? "#ffc400" : COL.bar) : COL.bar;
-    if (prog > 0){ ctx.fillStyle = barCol; roundRect(14, by, Math.max(4, bw * prog), 4, 2); }
+    if (prog > 0){ ctx.fillStyle = COL.bar; roundRect(14, by, Math.max(4, bw * prog), 4, 2); }
     if ((state === "play" || state === "ready") && left > 0 && left <= lastN()){
       ctx.fillStyle = "#ffffff"; ctx.textAlign = "right";
       ctx.font = '11px Silkscreen, ui-monospace, monospace';
@@ -1433,14 +1423,14 @@
   // ── HUD ─────────────────────────────────────────────────
   let hudKey = "";
   function syncHud(){
-    const key = [score, level, balls.length, lives, D.lives, settings.auto, missiles].join("|");
+    const key = [score, level, balls.length, lives, D.lives, settings.auto, missiles, !!drag].join("|");
     if (key === hudKey) return;
     hudKey = key;
     $("score").textContent = score.toLocaleString();
     $("level").textContent = level;
     $("ballCount").textContent = balls.length;
     $("autoBtn").classList.toggle("on", settings.auto);
-    $("autoBtn").textContent = settings.auto ? "AUTO" : "MANUAL";
+    $("autoBtn").textContent = settings.auto ? (drag ? "HAND" : "AUTO") : "MANUAL";   // HAND: 자동 중 손으로 끼어든 상태
     $("autoBtn").setAttribute("aria-pressed", String(settings.auto));
     $("missileBtn").hidden = missiles === 0;
     $("missileCount").textContent = missiles;
@@ -1535,8 +1525,9 @@
   stage.addEventListener("pointerdown", ev => {
     if (ev.target.closest("button, .panel")) return;
     audio();
-    if (settings.auto) return;
-    drag = { id: ev.pointerId, sx: localX(ev), px: paddle.target };
+    // 자동 모드에서도 끌면 그동안은 손가락을 따르고, 떼면 AI가 그 자리에서 이어받는다
+    paddle.target = paddle.x;
+    drag = { id: ev.pointerId, sx: localX(ev), px: paddle.x };
     stage.setPointerCapture?.(ev.pointerId);
     if (state === "ready") launch();
   });
