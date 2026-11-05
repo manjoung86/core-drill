@@ -190,6 +190,7 @@
   const W = 360;
   let CELL = 12, COLS = W / CELL;             // 칸 크기는 레벨 단계마다 바뀐다 (buildLevel)
   const EMPTY = 0, GREEN = 1, WALL = 2;
+  const ACCENT = 3;                         // 생성기 전용: 노란 칸(깰 수 있는 벽돌). 만든 뒤 GREEN으로 바꾸고 accentSet에 기록
   const BALL_R = 3.6, MAX_BALLS = 300, PADDLE_H = 9;
   const ITEM_R = 10, ITEM_SPEED = 120;
   const CLEAR_AT = 1;                       // 초록 칸을 전부 깨야 클리어
@@ -330,13 +331,25 @@
   const scoreMul = () => 1 + tier * 0.5;          // 점수 배율 ×1.0 ~ ×3.0
 
   // ── 맵 종류: 1~5레벨은 차례로, 그 뒤는 무작위(같은 맵 연속 없음) ──
-  const MAPS = ["corridors", "full", "slits", "vault", "pyramid", "maze", "rings"];
-  const MAP_NAME = { corridors: "TUNNELS", full: "FULL FIELD", slits: "SLITS", vault: "VAULT", pyramid: "PYRAMID", maze: "MAZE", rings: "TARGET" };
+  const MAPS = ["corridors", "full", "slits", "vault", "rainbow", "pyramid", "door", "maze", "columns", "slope", "rings", "tshaft", "city", "spiral", "bridge"];
+  const MAP_NAME = { corridors: "TUNNELS", full: "FULL FIELD", slits: "SLITS", vault: "VAULT", pyramid: "PYRAMID", maze: "MAZE", rings: "TARGET",
+    rainbow: "RAINBOW", door: "DOOR", columns: "COLUMNS", slope: "SLOPE", tshaft: "T-SHAFT", city: "CITY", spiral: "SPIRAL", bridge: "BRIDGE" };
   // 맵별 벽돌 색. edge가 있으면 벽에 닿은 벽돌 칸을 그 색으로 칠해 테두리처럼 보이게 한다
   const PALETTES = {
     green: { brick: "#4c9a1c", line: "#2f6512", spark: "#b8f27c" },
-    red:   { brick: "#d4202c", line: "#8a121a", spark: "#ff8a8a", edge: "#7cff1f", edgeLine: "#3f8f0c" }
+    red:   { brick: "#d4202c", line: "#8a121a", spark: "#ff8a8a", edge: "#7cff1f", edgeLine: "#3f8f0c" },
+    orange:  { brick: "#f27a1d", line: "#5e2a06", spark: "#ffc48a", bg: "#0b0b0b" },
+    blaze:   { brick: "#ff4321", line: "#6a1200", spark: "#ff9d8a", bg: "#0e1630" },
+    crimson: { brick: "#e3242b", line: "#5c0b0e", spark: "#ff8a8a", bg: "#141414" },
+    mauve:   { brick: "#8e3d6e", line: "#3c1530", spark: "#d79bc0", bg: "#151515" },
+    // 알록달록 맵: 칸 색은 생성기가 정한 colorAt을 쓰고, 칸 사이를 넓혀 점박이처럼 보이게 한다
+    spiral:  { brick: "#ffa62b", line: "#14120e", spark: "#ffe066", bg: "#14120e", dotted: true },
+    columns: { brick: "#3ddc2f", line: "#0f1730", spark: "#ffffff", bg: "#0f1730", dotted: true },
+    rainbow: { brick: "#c48ef0", line: "#24084a", spark: "#fff07a", bg: "#24084a", dotted: true },
+    city:    { brick: "#ffb02e", line: "#23084a", spark: "#fff3c4", bg: "#23084a", dotted: true }
   };
+  const PAL_OF = { vault: "red", door: "orange", tshaft: "blaze", slope: "crimson", bridge: "mauve", spiral: "spiral", columns: "columns", rainbow: "rainbow", city: "city" };
+  let colorAt = null, accentSet = new Set();
   let pal = PALETTES.green;
   function mapFor(lv){
     if (lv <= MAPS.length) return MAPS[lv - 1];
@@ -454,6 +467,162 @@
     };
   }
 
+  // ── 참고 화면을 따라 만든 맵들 (2026-11-05) ─────────────────
+  // 바닥이 막힌 맵은 노란 칸(ACCENT, 깰 수 있는 벽돌) 틈 두 곳을 둬서 답답하지 않게 한다
+  const snapC = v => Math.round(v / CELL) * CELL;
+  function bottomGaps(rnd){
+    const cw = Math.max(CELL, 12), xs = [snapC(W * (0.12 + rnd() * 0.25)), snapC(W * (0.6 + rnd() * 0.25))];
+    return px => xs.some(g => px >= g && px < g + cw);
+  }
+  // 점 (px,py)에서 선분 (ax,ay)-(bx,by)까지 거리
+  function segDist(px, py, ax, ay, bx, by){
+    const vx = bx - ax, vy = by - ay, t = clamp(((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy), 0, 1);
+    return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+  }
+
+  // 문: 가운데 아래 문 모양 상자 안에 칸막이, 오른쪽 좁은 틈으로만 들어간다. 상자 왼쪽 벽 아래는 노란 칸
+  function genDoor(rnd, FH){
+    const T = Math.max(CELL, 6), cw = Math.max(CELL, 12), bot = FH - T, gap = bottomGaps(rnd);
+    const bx0 = snapC(W * 0.34), bx1 = snapC(W * 0.64), by0 = snapC(FH * 0.42);
+    const rw0 = bx1 - T - cw, dx0 = rw0 - T, dTop = by0 + T + snapC(FH * 0.1), soft = bot - snapC(FH * 0.16);
+    return (px, py) => {
+      if (py >= bot) return px >= rw0 && px < bx1 - T ? EMPTY : gap(px) ? ACCENT : WALL;
+      if (px >= bx0 && px < bx1 && py >= by0){
+        if (px < bx0 + T) return py >= soft ? ACCENT : WALL;
+        if (px >= bx1 - T || py < by0 + T) return WALL;
+        if (px >= dx0 && px < dx0 + T && py >= dTop) return WALL;           // 칸막이
+        return EMPTY;
+      }
+      return GREEN;
+    };
+  }
+
+  // T자 기둥: 바닥에서 올라온 두 줄 기둥이 맨 위 가로 방과 이어진다. 기둥 오른쪽 벽 아래는 노란 칸
+  function genTShaft(rnd, FH){
+    const T = Math.max(CELL, 6), cw = Math.max(CELL, 12), bot = FH - T, gap = bottomGaps(rnd);
+    const sx0 = snapC(W * 0.38), l1 = sx0 + T, m0 = l1 + cw, l2 = m0 + T, sx1 = l2 + cw;   // 왼벽|통로|가운데벽|통로|오른벽
+    const bxa = snapC(W * 0.16), bxb = snapC(W * 0.6), barY0 = snapC(FH * 0.07), in0 = barY0 + T, in1 = in0 + 24;
+    const soft = bot - snapC(FH * 0.12);
+    return (px, py) => {
+      if (py >= bot) return (px >= l1 && px < m0) || (px >= l2 && px < sx1) ? EMPTY : gap(px) ? ACCENT : WALL;
+      if (px >= bxa && px < bxb && py >= barY0 && py < in1 + T){                // 맨 위 가로 방
+        if (py >= in0 && py < in1 && px >= bxa + T && px < bxb - T) return EMPTY;
+        if (py >= in1 && px >= l1 && px < sx1) return EMPTY;                     // 기둥과 이어지는 곳
+        return WALL;
+      }
+      if (py >= in1 && px >= sx0 && px < sx1 + T){                               // 기둥
+        if (px < l1) return WALL;
+        if (px >= sx1) return py >= soft ? ACCENT : WALL;
+        if (px >= m0 && px < l2 && py >= in1 + T + 2 * cw) return WALL;
+        return EMPTY;
+      }
+      return GREEN;
+    };
+  }
+
+  // 비탈: 오른쪽 긴 세로 통로를 올라가 대각선 계단 굴을 타고 내려오면 작은 방, 방 양 끝은 노란 칸
+  function genSlope(rnd, FH){
+    const T = Math.max(CELL, 6), cw = Math.max(CELL, 12), bot = FH - T, gap = bottomGaps(rnd), hw = Math.max(cw / 2, CELL * 0.75);
+    const vx0 = snapC(W * 0.74), vtop = snapC(FH * 0.12);
+    const pk0 = snapC(W * 0.16), pk1 = snapC(W * 0.4), pky0 = snapC(FH * 0.58), pky1 = pky0 + 24;
+    const ax = vx0 + cw / 2, ay = vtop + cw / 2, bx = (pk0 + pk1) / 2, by = pky0;
+    const d = (px, py) => segDist(px, py, ax, ay, bx, by);
+    return (px, py) => {
+      if (py >= bot) return px >= vx0 && px < vx0 + cw ? EMPTY : gap(px) ? ACCENT : WALL;
+      if (px >= pk0 - T && px < pk1 + T && py >= pky0 - T && py < pky1 + T){     // 작은 방
+        if (px >= pk0 && px < pk1 && py >= pky0 && py < pky1) return EMPTY;
+        if (px < pk0 || px >= pk1) return py >= pky0 && py < pky1 ? ACCENT : WALL;
+        return py < pky0 && d(px, py) < hw ? EMPTY : WALL;
+      }
+      if (py >= vtop - T && px >= vx0 - T && px < vx0 + cw + T){                 // 세로 통로
+        if ((px >= vx0 && px < vx0 + cw && py >= vtop) || d(px, py) < hw) return EMPTY;
+        return WALL;
+      }
+      const dd = d(px, py);
+      return dd < hw ? EMPTY : dd < hw + T ? WALL : GREEN;
+    };
+  }
+
+  // 다리: 양쪽 바닥에서 올라온 굴이 가운데에서 가로로 이어지는 아치. 가운데 위·아래 벽은 노란 칸
+  function genBridge(rnd, FH){
+    const T = Math.max(CELL, 6), cw = Math.max(CELL, 12), bot = FH - T, gap = bottomGaps(rnd), hw = Math.max(cw / 2, CELL * 0.75);
+    const by = snapC(FH * 0.42) + cw / 2, xl = snapC(W * 0.22), xr = snapC(W * 0.78);
+    const P = [[CELL + hw + 4, FH + 4], [xl, by], [xr, by], [W - CELL - hw - 4, FH + 4]];
+    const d = (px, py) => Math.min(segDist(px, py, ...P[0], ...P[1]), segDist(px, py, ...P[1], ...P[2]), segDist(px, py, ...P[2], ...P[3]));
+    return (px, py) => {
+      const dd = d(px, py);
+      if (dd < hw) return EMPTY;
+      if (dd < hw + T) return Math.abs(px - W / 2) < Math.max(CELL, 8) * 1.2 ? ACCENT : WALL;
+      if (py >= bot) return gap(px) ? ACCENT : WALL;
+      return GREEN;
+    };
+  }
+
+  // 소용돌이: 정사각 고리마다 출입구 하나, 고리 번호에 따라 변을 돌아가며 뚫려 소용돌이처럼 이어진다
+  function genSpiral(rnd, FH){
+    const cx = W / 2, cy = FH / 2, P = 24, B = 12, sy = W / FH, maxD = W / 2;
+    const ring = (px, py) => { const dx = px - cx, dy = (py - cy) * sy; return { dx, dy, d: Math.max(Math.abs(dx), Math.abs(dy)) }; };
+    const grad = ["#ffe066", "#ffc93c", "#ffa62b", "#ff8a1f", "#f86a1a", "#e8501a", "#d83a1a", "#c0281a"];
+    colorAt = (px, py) => grad[Math.min(grad.length - 1, Math.floor(ring(px, py).d / maxD * grad.length))];
+    return (px, py) => {
+      const { dx, dy, d } = ring(px, py), k = Math.floor(d / P);
+      if (k === 0) return GREEN;
+      if (d - k * P >= B) return EMPTY;
+      const side = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 0 : 2);
+      if (side === k % 4){
+        const along = side % 2 === 0 ? dx : dy;
+        if (Math.abs(along - d * 0.5) < 9) return EMPTY;
+      }
+      return GREEN;
+    };
+  }
+
+  // 기둥 다섯: 노랑·주황·초록·하늘·빨강 굵은 기둥 사이 통로에 점선 회색 벽, 기둥 아래는 회색 받침
+  function genColumns(rnd, FH){
+    const n = 5, gw = 30, inner = W - 2 * CELL, colW = (inner - (n - 1) * gw) / n, T = Math.max(CELL, 6);
+    const colors = ["#ffe600", "#ffa21f", "#3ddc2f", "#22d3ee", "#ff3344"], shield = snapC(FH - 36);
+    const slotOf = px => { const u = px - CELL, s = Math.floor(u / (colW + gw)); return { s, off: u - s * (colW + gw) }; };
+    colorAt = px => colors[clamp(slotOf(px).s, 0, n - 1)];
+    return (px, py) => {
+      const { s, off } = slotOf(px);
+      if (off < colW || s >= n - 1){                                            // 기둥
+        if (py >= shield && py < shield + T) return WALL;
+        return py >= shield ? EMPTY : GREEN;
+      }
+      const dash = Math.abs(off - (colW + gw / 2)) < T / 2 + 0.01 && Math.floor(py / CELL) % 2 === 0;
+      return dash && !(py > FH * 0.42 && py < FH * 0.52) ? WALL : EMPTY;          // 가운데 높이는 비워 둔다
+    };
+  }
+
+  // 무지개 막대: 파스텔 가는 막대 11줄과 군데군데 회색 연결대
+  function genRainbow(rnd, FH){
+    const n = 11, pitch = (W - 2 * CELL) / n, bw = Math.max(CELL, 12), x0 = (pitch - bw) / 2, T = Math.max(CELL, 6), bot = FH * 0.8;
+    const colors = ["#9ec5e8", "#8ee08e", "#fff07a", "#ff5c5c", "#c48ef0"];
+    const links = [];
+    for (let k = 0; k < n - 1; k++) if (rnd() < 0.6) links.push({ k, y: snapC(FH * (0.12 + rnd() * 0.5)) });
+    colorAt = px => colors[Math.floor((px - CELL) / pitch) % colors.length];
+    return (px, py) => {
+      const u = px - CELL, k = Math.floor(u / pitch), off = u - k * pitch;
+      if (off >= x0 && off < x0 + bw) return py < bot ? GREEN : EMPTY;
+      const lk = off >= x0 + bw ? k : k - 1;
+      return links.some(L => L.k === lk && py >= L.y && py < L.y + T) ? WALL : EMPTY;
+    };
+  }
+
+  // 도시: 가로·세로 통로로 나뉜 창문 블록, 칸마다 따뜻한 색이 섞인다
+  function genCity(rnd, FH){
+    const warm = ["#ffd23f", "#ffb02e", "#ff8c1a", "#fff3c4", "#8c8aa8", "#ffd23f"];
+    colorAt = (px, py) => warm[(((px * 73856093) ^ (py * 19349663)) >>> 0) % warm.length];
+    const h1 = snapC(FH * 0.2), h2 = snapC(FH * 0.56), hh = 24;
+    const v1 = snapC(W * 0.28), v2 = snapC(W * 0.62), vw = 24;
+    return (px, py) => {
+      if ((py >= h1 && py < h1 + hh) || (py >= h2 && py < h2 + hh)) return EMPTY;   // 가로 통로
+      const inV = (px >= v1 && px < v1 + vw) || (px >= v2 && px < v2 + vw);
+      if (inV && (py < h1 || py >= h2 + hh)) return EMPTY;                           // 위·아래 구간의 세로 통로
+      return GREEN;
+    };
+  }
+
   // 금고: 바닥은 막혀 있고 왼쪽의 길고 좁은 세로 통로 두 개로 들어간다.
   // 가운데 가로 통로가 두 번째 세로 통로와 금고를 잇고, 금고 안에는 작은 블록이 두 줄로 놓여 있다
   function genVault(rnd, FH){
@@ -550,7 +719,8 @@
     grid = new Uint8Array(N);
     const rnd = mulberry32(lv * 2654435761 + 7);
     mapKind = mapFor(lv);
-    pal = mapKind === "vault" ? PALETTES.red : PALETTES.green;
+    pal = PALETTES[PAL_OF[mapKind] || "green"];
+    colorAt = null; accentSet = new Set();
 
     if (mapKind === "corridors"){
       const cr = Math.ceil(FH / 12), g = genCorridors(30, cr, rnd, lv);
@@ -561,11 +731,21 @@
       const at = mapKind === "maze" ? genMaze(rnd, FH)
         : mapKind === "slits" ? genSlits(rnd, FH)
         : mapKind === "vault" ? genVault(rnd, FH)
+        : mapKind === "door" ? genDoor(rnd, FH)
+        : mapKind === "tshaft" ? genTShaft(rnd, FH)
+        : mapKind === "slope" ? genSlope(rnd, FH)
+        : mapKind === "bridge" ? genBridge(rnd, FH)
+        : mapKind === "spiral" ? genSpiral(rnd, FH)
+        : mapKind === "columns" ? genColumns(rnd, FH)
+        : mapKind === "rainbow" ? genRainbow(rnd, FH)
+        : mapKind === "city" ? genCity(rnd, FH)
         : mapKind === "pyramid" ? (px, py) => pyramidAt(px, py, FH)
         : mapKind === "rings" ? (px, py) => ringsAt(px, py, FH)
         : () => GREEN;
       for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++){
-        grid[y * COLS + x] = at((x + 0.5) * CELL, (y + 0.5) * CELL);
+        let v = at((x + 0.5) * CELL, (y + 0.5) * CELL);
+        if (v === ACCENT){ v = GREEN; accentSet.add(y * COLS + x); }
+        grid[y * COLS + x] = v;
       }
     }
 
@@ -609,10 +789,13 @@
     const edge = v === GREEN && pal.edge && touchesWall(i);
     fctx.fillStyle = v === WALL ? COL.wallLine : edge ? pal.edgeLine : pal.line;
     fctx.fillRect(x, y, CELL, CELL);
-    fctx.fillStyle = v === WALL ? COL.wall : gem && !gem.taken ? ITEMS[gem.kind].color : edge ? pal.edge : pal.brick;
-    fctx.fillRect(x + 1, y + 1, CELL - 2, CELL - 2);
+    // 칸 색 우선순위: 박힌 아이템 → 노란 칸 → 벽 테두리 → 맵의 칸별 색 → 맵 기본 색
+    fctx.fillStyle = v === WALL ? COL.wall : gem && !gem.taken ? ITEMS[gem.kind].color
+      : accentSet.has(i) ? "#ffd400" : edge ? pal.edge : colorAt ? colorAt(x + CELL / 2, y + CELL / 2) : pal.brick;
+    const ins = v === GREEN && pal.dotted ? Math.max(1, CELL * 0.18) : 1;     // 점박이 맵은 칸 사이를 넓힌다
+    fctx.fillRect(x + ins, y + ins, CELL - ins * 2, CELL - ins * 2);
     fctx.fillStyle = "rgba(255,255,255,.10)";
-    fctx.fillRect(x + 1, y + 1, CELL - 2, 1.5);
+    fctx.fillRect(x + ins, y + ins, CELL - ins * 2, 1.5);
   }
   function touchesWall(i){
     const x = i % COLS;
@@ -1281,7 +1464,7 @@
   function draw(){
     ctx.setTransform(k, 0, 0, k, 0, 0);
     if (shake > 0) ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
-    ctx.fillStyle = COL.bg;
+    ctx.fillStyle = pal.bg || COL.bg;
     ctx.fillRect(-20, -20, W + 40, H + 40);
     ctx.drawImage(field, 0, TOP, W, ROWS * CELL);
 
