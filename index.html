@@ -126,8 +126,23 @@
   .primary{margin-top:14px;border:0;background:var(--paddle);color:#1b1b1b;}
   .secondary{margin-top:8px;border:1px solid var(--line);background:transparent;color:var(--ink);}
   .secondary[hidden]{display:none;}
-  .best{text-align:center;color:var(--dim);font-size:12px;margin-top:12px;font-variant-numeric:tabular-nums;}
+  .best{text-align:center;color:var(--dim);font-size:12px;margin-top:12px;font-variant-numeric:tabular-nums;word-break:keep-all;}
+  .best:empty{display:none;}
   button:focus-visible{outline:2px solid var(--green);outline-offset:2px;}
+
+  /* ── 강화 고르기 ───────────────────────── */
+  .pick-title{font-size:20px;font-weight:800;text-align:center;}
+  .pick{
+    display:grid;grid-template-columns:44px 1fr auto;align-items:center;gap:2px 12px;
+    width:100%;margin-top:10px;padding:12px;box-sizing:border-box;text-align:left;
+    appearance:none;border:1px solid #4a4a4a;border-radius:14px;background:#2c2c2c;color:var(--ink);font:inherit;
+  }
+  .pick[hidden]{display:none;}
+  .pick:active{background:#3c3c3c;border-color:#ffd23f;}
+  .pick .ic{grid-row:1 / 3;width:44px;height:44px;border-radius:10px;background:#1a1a1a;color:#ffd23f;display:grid;place-items:center;font-size:18px;font-weight:800;}
+  .pick .nm{font-size:16px;font-weight:700;}
+  .pick .lv{font-size:10px;letter-spacing:.1em;color:#ffd23f;}
+  .pick .ds{grid-column:2 / 4;font-size:13px;color:#b5b5b5;}
 </style>
 </head>
 <body>
@@ -152,7 +167,7 @@
   <div class="panel show" id="panel">
     <div class="card">
       <div class="title">CORE<em>DRILL</em></div>
-      <div class="sub" id="panelSub">공으로 초록 벽돌밭을 갉아먹어요</div>
+      <div class="sub" id="panelSub">공으로 벽돌밭을 갉아먹어요</div>
       <div class="row">
         <div class="row-label"><span>난이도</span><span id="diffNote"></span></div>
         <div class="seg" id="diffSeg">
@@ -178,6 +193,17 @@
       <button class="primary" id="primaryBtn" type="button">시작</button>
       <button class="secondary" id="secondaryBtn" type="button" hidden>새 게임</button>
       <div class="best" id="bestLine"></div>
+      <div class="best" id="perkLine"></div>
+    </div>
+  </div>
+
+  <div class="panel" id="pickPanel">
+    <div class="card">
+      <div class="pick-title" id="pickTitle"></div>
+      <div class="sub" id="pickSub"></div>
+      <button class="pick" id="pick0" type="button"><span class="ic" id="pickIcon0"></span><span class="nm" id="pickName0"></span><span class="lv" id="pickLv0"></span><span class="ds" id="pickDesc0"></span></button>
+      <button class="pick" id="pick1" type="button"><span class="ic" id="pickIcon1"></span><span class="nm" id="pickName1"></span><span class="lv" id="pickLv1"></span><span class="ds" id="pickDesc1"></span></button>
+      <button class="pick" id="pick2" type="button"><span class="ic" id="pickIcon2"></span><span class="nm" id="pickName2"></span><span class="lv" id="pickLv2"></span><span class="ds" id="pickDesc2"></span></button>
     </div>
   </div>
 </div>
@@ -191,16 +217,16 @@
   let CELL = 12, COLS = W / CELL;             // 칸 크기는 레벨 단계마다 바뀐다 (buildLevel)
   const EMPTY = 0, GREEN = 1, WALL = 2;
   const ACCENT = 3;                         // 생성기 전용: 노란 칸(깰 수 있는 벽돌). 만든 뒤 GREEN으로 바꾸고 accentSet에 기록
-  const BALL_R = 3.6, MAX_BALLS = 300, PADDLE_H = 9;
+  const BALL_R = 3.6, MAX_BALLS = 150, SPLIT_MAX = 24, PADDLE_H = 9;
   const ITEM_R = 10, ITEM_SPEED = 120;
   const CLEAR_AT = 1;                       // 초록 칸을 전부 깨야 클리어
   const lastN = () => Math.max(10, Math.ceil(totalGreen * 0.03));   // 이만큼 남으면 막판 표시
   const AUTO_SPEED = 820;                   // 자동 진행 패들 최고 속도(px/s)
 
   const DIFF = {
-    easy:   { name:"쉬움",   speed:250, paddle:92, lives:5, bad:0.12, drop:0.07 },
-    normal: { name:"보통",   speed:300, paddle:74, lives:3, bad:0.22, drop:0.06 },
-    hard:   { name:"어려움", speed:360, paddle:60, lives:2, bad:0.34, drop:0.05 }
+    easy:   { name:"쉬움",   speed:250, paddle:92, lives:5, bad:0.12, drop:0.07, boss:150 },
+    normal: { name:"보통",   speed:300, paddle:74, lives:3, bad:0.22, drop:0.06, boss:180 },
+    hard:   { name:"어려움", speed:360, paddle:60, lives:2, bad:0.34, drop:0.05, boss:210 }
   };
   const COL = {
     bg:"#1b1b1b", green:"#4c9a1c", greenLine:"#2f6512", wall:"#8d8d8d", wallLine:"#5f5f5f",
@@ -216,6 +242,8 @@
     shrink: { color:"#f79a63", good:false }
   };
   const SHOT_SPEED = 620, SHOT_GAP = 0.18;  // 레이저 총알 속도(px/s)와 발사 간격(s)
+  const DROP_RATE = 0.2;                    // 깰 때 우연히 나오는 아이템 비율
+  const HARD_STEP = 0.15;                   // 강화 한 장마다 벽돌이 단단해지는 정도(겹)
   const MEGA_R = 13, MEGA_TIME = 10;        // 왕볼 반지름(px)과 지속 시간(s)
 
   const $ = id => document.getElementById(id);
@@ -306,6 +334,7 @@
   let levelT = 0, rainT = 0;
   const itemBoost = () => 1 + levelT / 30;      // 깰 때 아이템 확률 배율: 0초 1배, 1분 3배, 2분 5배
   let missedThisLevel = false, clearGain = 0;   // 스피드·노미스 클리어 보너스 계산용
+  let hard = new Uint8Array(0);                 // 칸마다 더 맞아야 하는 횟수 (0이면 한 번에 깨진다)
   let gems = [], gemOf = new Map();             // 벽돌밭에 박힌 아이템과, 칸 번호 → 아이템
   // 연출: 튀어나오는 글자, 퍼지는 링, 깨진 칸 번쩍임, 클리어 연쇄 폭발
   let pops = [], rings = [], flashes = [], sweep = [], sweepRate = 0, redFlash = 0, boomFlash = 0;
@@ -314,7 +343,7 @@
   let missiles = 0, strike = null;
   let combo = 0, comboT = 0, comboIdx = 0, milestone = 0;
   const COMBO_STEPS = [10, 25, 50, 100, 200, 300, 500, 1000];
-  const BALL_STEPS = [10, 25, 50, 100, 200];
+  const BALL_STEPS = [10, 25, 50, 100, 150];
   const CONFETTI = ["#ff5a5f", "#ffd23f", "#3ec1d3", "#9b5de5", "#6cc02f", "#ff8c42"];
   let keyL = false, keyR = false;
 
@@ -330,10 +359,12 @@
   let tier = 0;
   const scoreMul = () => 1 + tier * 0.5;          // 점수 배율 ×1.0 ~ ×3.0
 
-  // ── 맵 종류: 1~5레벨은 차례로, 그 뒤는 무작위(같은 맵 연속 없음) ──
-  const MAPS = ["corridors", "full", "slits", "vault", "rainbow", "pyramid", "door", "maze", "columns", "slope", "rings", "tshaft", "city", "spiral", "bridge"];
+  // ── 맵 종류: 5레벨마다 보스, 나머지는 처음 한 바퀴는 차례로, 그 뒤는 섞어서 ──
+  const MAPS = ["corridors", "full", "slits", "vault", "rainbow", "pyramid", "door", "maze", "columns", "slope", "rings", "tshaft", "city", "spiral", "bridge",
+    "heart", "robot", "wave", "cat", "chess", "tree", "ghost", "smile", "rocket", "castle"];
   const MAP_NAME = { corridors: "TUNNELS", full: "FULL FIELD", slits: "SLITS", vault: "VAULT", pyramid: "PYRAMID", maze: "MAZE", rings: "TARGET",
-    rainbow: "RAINBOW", door: "DOOR", columns: "COLUMNS", slope: "SLOPE", tshaft: "T-SHAFT", city: "CITY", spiral: "SPIRAL", bridge: "BRIDGE" };
+    rainbow: "RAINBOW", door: "DOOR", columns: "COLUMNS", slope: "SLOPE", tshaft: "T-SHAFT", city: "CITY", spiral: "SPIRAL", bridge: "BRIDGE",
+    heart: "HEART", robot: "ROBOT", wave: "WAVE", cat: "CAT", chess: "CHESS", tree: "XMAS TREE", ghost: "GHOST", smile: "SMILE", rocket: "ROCKET", castle: "CASTLE", boss: "BOSS" };
   // 맵별 벽돌 색. edge가 있으면 벽에 닿은 벽돌 칸을 그 색으로 칠해 테두리처럼 보이게 한다
   const PALETTES = {
     green: { brick: "#4c9a1c", line: "#2f6512", spark: "#b8f27c" },
@@ -346,16 +377,22 @@
     spiral:  { brick: "#ffa62b", line: "#14120e", spark: "#ffe066", bg: "#14120e", dotted: true },
     columns: { brick: "#3ddc2f", line: "#0f1730", spark: "#ffffff", bg: "#0f1730", dotted: true },
     rainbow: { brick: "#c48ef0", line: "#24084a", spark: "#fff07a", bg: "#24084a", dotted: true },
-    city:    { brick: "#ffb02e", line: "#23084a", spark: "#fff3c4", bg: "#23084a", dotted: true }
+    city:    { brick: "#ffb02e", line: "#23084a", spark: "#fff3c4", bg: "#23084a", dotted: true },
+    picture: { brick: "#ffffff", line: "#0a0c16", spark: "#ffffff", bg: "#0d1020" },
+    boss:    { brick: "#7a63b8", line: "#2a1f45", spark: "#d9c8ff", bg: "#170b1f" }
   };
-  const PAL_OF = { vault: "red", door: "orange", tshaft: "blaze", slope: "crimson", bridge: "mauve", spiral: "spiral", columns: "columns", rainbow: "rainbow", city: "city" };
+  const PAL_OF = { vault: "red", door: "orange", tshaft: "blaze", slope: "crimson", bridge: "mauve", spiral: "spiral", columns: "columns", rainbow: "rainbow", city: "city", boss: "boss",
+    heart: "picture", robot: "picture", wave: "picture", cat: "picture", chess: "picture", tree: "picture", ghost: "picture", smile: "picture", rocket: "picture", castle: "picture" };
   let colorAt = null, accentSet = new Set();
   let pal = PALETTES.green;
   function mapFor(lv){
-    if (lv <= MAPS.length) return MAPS[lv - 1];
-    let k = Math.floor(mulberry32(lv * 977 + 3)() * MAPS.length);
-    if (MAPS[k] === mapFor(lv - 1)) k = (k + 1) % MAPS.length;
-    return MAPS[k];
+    if (isBoss(lv)) return "boss";
+    const n = lv - Math.floor(lv / 5);                       // 보스 레벨을 뺀 순번
+    if (n <= MAPS.length) return MAPS[n - 1];
+    // 그 뒤로는 모든 맵을 한 바퀴씩 섞어서 돌린다 (한 바퀴 안에서는 겹치지 않는다)
+    const round = Math.floor((n - 1) / MAPS.length), rnd = mulberry32(round * 977 + 3), deck = MAPS.slice();
+    for (let i = deck.length - 1; i > 0; i--){ const j = Math.floor(rnd() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+    return deck[(n - 1) % MAPS.length];
   }
   let mapKind = "corridors";
 
@@ -623,6 +660,86 @@
     };
   }
 
+  // ── 그림 맵: 왼쪽 절반만 적고 좌우로 뒤집어 18칸 폭 그림을 만든다 ('.'은 빈칸, 글자는 색) ──
+  const PICS = {
+    heart: { fill: "#6d2b58", colors: { r: "#ff3b5c", p: "#ffd0dc" }, rows: [
+      "..rrrrr..", ".rrrrrrr.", "rrpprrrrr", "rpprrrrrr", "rprrrrrrr", "rrrrrrrrr", "rrrrrrrrr", "rrrrrrrrr",
+      ".rrrrrrrr", "..rrrrrrr", "...rrrrrr", "....rrrrr", ".....rrrr", "......rrr", ".......rr", "........r"] },
+    cat: { colors: { o: "#f7a94b", d: "#d9822b", p: "#ff9db5", k: "#3a2f3a", w: "#fff6ea" }, rows: [
+      ".o.......", ".oo......", ".opo.....", ".oppo....", ".oppooodd", ".oooooood", "ooooooodd", "ooooooooo", "ooowkkooo",
+      "oookkkooo", "oookkkooo", "oooooowwp", "ppooowwww", "ppooowwkw", ".ooooowwk", "..ooooooo", "....ooooo"] },
+    robot: { colors: { c: "#38c6e8", w: "#f4f8ff", k: "#3b3b46", r: "#ff5a5f", b: "#5b7cff", y: "#ffd23f" }, rows: [
+      "......y..", "......c..", "...cccccc", "..ccccccc", "..cwwwccc", "..cwkwccc", "..cwwwccc", "..ccccccc", "..ccrrrrr",
+      "..ccrkrkr", "...cccccc", "c....bbbb", "cc.bbbbbb", ".cccbbbyy", "..c.bbbyy", "....bbbbb", "....bb...", "...ccc..."] },
+    tree: { fill: "#2b4785", colors: { s: "#ffe066", g: "#2fae4e", r: "#ff4d4d", y: "#ffd23f", t: "#8a5a34" }, rows: [
+      "........s", ".......ss", "........g", ".......gg", "......ggr", ".....gggg", "......ggg", ".....gygg", "....ggggg",
+      "...ggggrg", "....ggggg", "...grgggg", "..ggggygg", ".gggggggg", "ggyggrggg", ".......tt", ".......tt", ".....rrrr"] },
+    ghost: { colors: { v: "#a78bfa", w: "#ffffff", k: "#3b3b46", p: "#ff7ab6" }, rows: [
+      ".....vvvv", "...vvvvvv", "..vvvvvvv", ".vvvvvvvv", ".vvwwwvvv", "vvwwwwwvv", "vvwwkkwvv", "vvwwkkwvv", "vpvwwwvvv",
+      "vppvvvvvv", "vvvvvvvkk", "vvvvvvvkk", "vvvvvvvvv", "vvvvvvvvv", "vvvvvvvvv", "vv.vvv.vv", "v...v...v"] },
+    rocket: { stars: true, colors: { r: "#ff4d4d", w: "#eef2f7", b: "#38a3ff", y: "#ffe066", o: "#ff8c42" }, rows: [
+      "........r", ".......rr", ".......ww", "......www", "......www", ".....wwbb", ".....wbbb", ".....wbbb", ".....wwbb",
+      ".....wwww", ".....wwww", "....rwwww", "...rrwwww", "..rrrwwww", "..rr.rrrr", "......yyy", "......oyy", ".......oo"] },
+    castle: { fill: "#4d4190", colors: { s: "#c9b18a", d: "#a08860", w: "#ffd23f", f: "#ff4d4d", g: "#7a4a2a" }, rows: [
+      ".f.......", ".ff.....f", "s.s.s...f", "sssss...f", "sssss.s.s", "swsss.sss", "swsssssss", "dssssswss", "ssssdswss",
+      "sssssssss", "swsssdsss", "swssssggg", "ssdssgggg", "sssssgggg", "dssssgggg", "sssssgggg", "sssdsgggg"] }
+  };
+  function genPicture(name, rnd, FH){
+    const pic = PICS[name], pw = 18, ph = pic.rows.length;
+    const block = Math.max(CELL, Math.floor(Math.min((W - 2 * CELL) / pw, (FH - CELL) / ph) / CELL) * CELL);   // 그림 한 점의 크기는 칸의 정수배
+    const x0 = Math.round((W - pw * block) / 2 / CELL) * CELL, y0 = Math.round((FH - ph * block) / 2 / CELL) * CELL + (pic.fill ? 0 : CELL);
+    const at = (px, py) => {
+      const c = Math.floor((px - x0) / block), r = Math.floor((py - y0) / block);
+      if (c < 0 || c >= pw || r < 0 || r >= ph) return ".";
+      return pic.rows[r][c < 9 ? c : 17 - c];
+    };
+    colorAt = (px, py) => pic.colors[at(px, py)] || pic.fill || "#ffffff";
+    return (px, py) => at(px, py) !== "." || pic.fill || (pic.stars && rnd() < 0.05) ? GREEN : EMPTY;
+  }
+  // 웃는 얼굴: 눈과 입은 뚫려 있어 공이 안쪽에서 논다
+  function genSmile(rnd, FH){
+    const R = Math.min(W / 2 - CELL * 2, FH / 2 - CELL), cx = W / 2, cy = FH / 2;
+    colorAt = (px, py) => {
+      const d = Math.hypot(px - cx, py - cy);
+      if (Math.hypot(Math.abs(px - cx) - R * 0.62, py - cy - R * 0.18) < R * 0.13) return "#ff8f8f";
+      return d > R * 0.9 ? "#e08a00" : d > R * 0.6 ? "#ffc21a" : "#ffdb4d";
+    };
+    return (px, py) => {
+      const dx = px - cx, dy = py - cy, d = Math.hypot(dx, dy);
+      if (d > R) return EMPTY;
+      if (Math.hypot((Math.abs(dx) - R * 0.34) / 0.7, dy + R * 0.3) < R * 0.17) return EMPTY;      // 눈
+      if (dy > R * 0.12 && d > R * 0.44 && d < R * 0.66 && Math.abs(dx) < R * 0.56) return EMPTY;   // 입
+      return GREEN;
+    };
+  }
+  // 물결: 무지개 띠가 출렁이고 띠 사이는 통로
+  function genWave(rnd, FH){
+    const colors = ["#ff5a5f", "#ff9f43", "#ffe066", "#4cd964", "#38c6e8", "#6c7bff", "#c77dff"], P = 54, ph = rnd() * 6;
+    const u = (px, py) => py + Math.sin(px / W * Math.PI * 4 + ph) * 20 + 30;
+    colorAt = (px, py) => colors[Math.floor(u(px, py) / P) % colors.length];
+    return (px, py) => u(px, py) % P < 36 ? GREEN : EMPTY;
+  }
+  // 체스판: 두 색 네모가 엇갈리고, 네모가 만나는 자리마다 작은 회색 말뚝
+  function genChess(rnd, FH){
+    const S = 36;
+    colorAt = (px, py) => (Math.floor(px / S) + Math.floor(py / S)) % 4 < 2 ? "#f2e6cf" : "#d46a4c";
+    return (px, py) => {
+      const lx = px % S, ly = py % S, p = Math.max(CELL, 6);
+      if (lx < p && ly < p) return WALL;
+      return (Math.floor(px / S) + Math.floor(py / S)) % 2 ? GREEN : EMPTY;
+    };
+  }
+  // 보스 방: 보스 아래를 지키는 벽돌 방패 (보스가 화나면 다시 채운다)
+  function genBossRoom(rnd, FH){
+    colorAt = (px, py) => Math.floor(px / 24) % 2 ? "#5b4b8a" : "#7a63b8";
+    return (px, py) => {
+      const y = py / FH;
+      if (y > 0.66 && y < 0.78) return Math.floor(px / 45) % 4 === 1 ? EMPTY : GREEN;
+      if (y > 0.84 && y < 0.92) return Math.floor(px / 45) % 4 === 3 ? EMPTY : GREEN;
+      return EMPTY;
+    };
+  }
+
   // 금고: 바닥은 막혀 있고 왼쪽의 길고 좁은 세로 통로 두 개로 들어간다.
   // 가운데 가로 통로가 두 번째 세로 통로와 금고를 잇고, 금고 안에는 작은 블록이 두 줄로 놓여 있다
   function genVault(rnd, FH){
@@ -739,6 +856,11 @@
         : mapKind === "columns" ? genColumns(rnd, FH)
         : mapKind === "rainbow" ? genRainbow(rnd, FH)
         : mapKind === "city" ? genCity(rnd, FH)
+        : mapKind === "boss" ? genBossRoom(rnd, FH)
+        : mapKind === "smile" ? genSmile(rnd, FH)
+        : mapKind === "wave" ? genWave(rnd, FH)
+        : mapKind === "chess" ? genChess(rnd, FH)
+        : PICS[mapKind] ? genPicture(mapKind, rnd, FH)
         : mapKind === "pyramid" ? (px, py) => pyramidAt(px, py, FH)
         : mapKind === "rings" ? (px, py) => ringsAt(px, py, FH)
         : () => GREEN;
@@ -776,7 +898,9 @@
     }
     broken = 0; milestone = 0;
     levelT = 0; rainT = 0; missedThisLevel = false;
-    placeGems(rnd);
+    placeGems(rnd); placeBombs(rnd); placeHard(lv, rnd);
+    netLeft = perk("net");
+    boss = isBoss(lv) ? spawnBoss(lv) : null;
     paintField();
   }
 
@@ -796,6 +920,26 @@
     fctx.fillRect(x + ins, y + ins, CELL - ins * 2, CELL - ins * 2);
     fctx.fillStyle = "rgba(255,255,255,.10)";
     fctx.fillRect(x + ins, y + ins, CELL - ins * 2, 1.5);
+    // 단단한 벽돌은 가운데 못 자국으로 표시한다 (그림 색을 가리지 않게). 겹이 많을수록 못이 크다
+    if (v === GREEN && hard[i]){
+      const q = CELL * (0.24 + 0.05 * Math.min(4, hard[i]));
+      fctx.fillStyle = "rgba(0,0,0,.5)"; fctx.fillRect(x + (CELL - q) / 2, y + (CELL - q) / 2, q, q);
+    }
+    const bomb = v === GREEN && bombOf.get(i);
+    if (bomb) paintBomb(i, x, y, bomb);
+  }
+  // 폭탄: 검은 칸에 노란 테두리, 가운데 빨간 점 (여러 칸이면 한 덩어리로 보이게 바깥쪽에만 테두리)
+  function paintBomb(i, x, y, bomb){
+    fctx.fillStyle = "#161616"; fctx.fillRect(x, y, CELL, CELL);
+    fctx.fillStyle = "#ffd400";
+    const w = 1.6, same = j => bombOf.get(j) === bomb;
+    if (!same(i - COLS)) fctx.fillRect(x, y, CELL, w);
+    if (!same(i + COLS)) fctx.fillRect(x, y + CELL - w, CELL, w);
+    if (!same(i - 1)) fctx.fillRect(x, y, w, CELL);
+    if (!same(i + 1)) fctx.fillRect(x + CELL - w, y, w, CELL);
+    fctx.save(); fctx.beginPath(); fctx.rect(x, y, CELL, CELL); fctx.clip();
+    fctx.fillStyle = "#ff3b30"; fctx.beginPath(); fctx.arc(bomb.x, bomb.ly, 2.6, 0, Math.PI * 2); fctx.fill();
+    fctx.restore();
   }
   function touchesWall(i){
     const x = i % COLS;
@@ -806,6 +950,241 @@
     field.width = Math.round(W * k); field.height = Math.round(ROWS * CELL * k);
     fctx.setTransform(k, 0, 0, k, 0, 0);
     for (let i = 0; i < grid.length; i++) paintCell(i);
+  }
+
+  // ── 강화: 레벨을 깰 때마다 세 장 중 하나를 고른다 (다음 실행에도 이어진다) ──
+  const PERKS = {
+    multi:  { icon: "●●", name: "공 하나 더",     max: 4, desc: "시작할 때 공이 1개 더 나가요" },
+    power:  { icon: "✸",  name: "묵직한 공",       max: 3, desc: "한 번에 더 넓게 깨져요" },
+    wide:   { icon: "▬",  name: "긴 라켓",         max: 4, desc: "라켓이 12% 길어져요" },
+    magnet: { icon: "U",  name: "아이템 자석",     max: 3, desc: "아이템이 라켓 쪽으로 끌려와요" },
+    luck:   { icon: "◆",  name: "행운",            max: 4, desc: "아이템이 30% 더 자주 나와요" },
+    bomb:   { icon: "✹",  name: "폭탄 전문가",     max: 3, desc: "폭탄이 늘고 폭발이 10% 커져요" },
+    long:   { icon: "∞",  name: "오래가는 무기",   max: 3, desc: "레이저·왕볼·긴 라켓이 30% 오래가요" },
+    net:    { icon: "≋",  name: "안전망",          max: 3, desc: "레벨마다 마지막 공을 1번 살려요" }
+  };
+  // 강화가 모자라거나 다 찼을 때 섞어 주는 즉시 보상
+  const GIFTS = {
+    life:  { icon: "♥", name: "목숨 +1", desc: "바로 목숨이 하나 늘어요" },
+    ammo:  { icon: "▼", name: "벙커버스터 가득", desc: "3발을 꽉 채워요" }
+  };
+  let perks = {}, netLeft = 0, picks = 0, pickThen = "next", pickOpts = [];
+  const perk = id => perks[id] || 0;
+  const loadPerks = d => Object.assign({}, store.get("coredrill.perks." + d, {}));
+  const durMul = () => 1 + 0.3 * perk("long");
+
+  function openPick(n, then){
+    picks = n; pickThen = then; state = "pick"; drag = null;
+    dealPick();
+  }
+  function dealPick(){
+    timer = 0;
+    const pool = Object.keys(PERKS).filter(id => perk(id) < PERKS[id].max);
+    pickOpts = [];
+    while (pickOpts.length < 3 && pool.length) pickOpts.push(pool.splice((Math.random() * pool.length) | 0, 1)[0]);
+    for (const g of ["life", "ammo"]) if (pickOpts.length < 3) pickOpts.push(g);
+    $("pickTitle").textContent = picks > 1 ? "강화 " + picks + "장을 골라요" : "강화 한 장을 골라요";
+    $("pickSub").textContent = settings.auto ? "3초 안에 안 고르면 AI가 골라요" : "고른 강화는 계속 쌓여요";
+    for (let j = 0; j < 3; j++){
+      const id = pickOpts[j], btn = $("pick" + j);
+      btn.hidden = !id;
+      if (!id) continue;
+      const p = PERKS[id] || GIFTS[id], lv = perk(id);
+      $("pickIcon" + j).textContent = p.icon;
+      $("pickName" + j).textContent = p.name;
+      $("pickDesc" + j).textContent = p.desc;
+      $("pickLv" + j).textContent = p.max ? "●".repeat(lv + 1) + "○".repeat(p.max - lv - 1) : "바로 적용";
+    }
+    $("pickPanel").classList.add("show");
+  }
+  function takePick(j){
+    const id = pickOpts[j];
+    if (state !== "pick" || !id) return;
+    if (id === "life") lives = Math.min(D.lives + 3, lives + 1);
+    else if (id === "ammo") missiles = MISSILE_MAX;
+    else perks[id] = perk(id) + 1;
+    fanfare([659, 880, 1319], 70); haptic(1);
+    if (--picks > 0){ dealPick(); return; }
+    $("pickPanel").classList.remove("show");
+    if (pickThen === "next") level++;
+    if (level >= reachedOf(game.diff)) store.set("coredrill.perks." + game.diff, perks);   // 도달한 레벨과 함께 이어진다
+    paddle.w = baseW();
+    buildLevel(level); resetBall(); announceLevel();
+    pop(PERKS[id] ? PERKS[id].name + "!" : GIFTS[id].name, W / 2, PADDLE_Y - 60, 16, "#ffd23f", 1.6);
+  }
+
+  // ── 폭탄 벽돌: 깨지면 둘레를 벽까지 날리고, 옆 폭탄으로 연쇄된다 ─────────
+  let bombOf = new Map(), bombQ = [], chainN = 0, chainT = 0;
+  const bombPx = () => 27 * (1 + 0.1 * perk("bomb"));
+  function placeBombs(rnd){
+    bombOf = new Map(); bombQ = []; chainN = 0; chainT = 0;
+    const s = Math.max(1, Math.round(12 / CELL)), greens = [];
+    for (let i = 0; i < grid.length; i++) if (grid[i] === GREEN) greens.push(i);
+    if (!greens.length) return;
+    const tryBomb = (px, ly) => {
+      const cx = Math.floor(px / CELL), cy = Math.floor(ly / CELL), cells = [];
+      for (let y = cy; y < cy + s; y++) for (let x = cx; x < cx + s; x++){
+        const i = y * COLS + x;
+        if (x < 1 || x >= COLS - 1 || y < 1 || y >= ROWS || grid[i] !== GREEN || gemOf.has(i) || bombOf.has(i)) return false;
+        cells.push(i);
+      }
+      const b = { x: (cx + s / 2) * CELL, ly: (cy + s / 2) * CELL, done: false };
+      for (const i of cells) bombOf.set(i, b);
+      return true;
+    };
+    // 한 줄기에 폭탄 4~6개를 폭발이 닿는 간격으로 이어 놓는다
+    for (let c = 0; c < 2 + Math.ceil(perk("bomb") / 2); c++){
+      const i0 = greens[Math.floor(rnd() * greens.length)];
+      let x = (i0 % COLS + 0.5) * CELL, y = (((i0 / COLS) | 0) + 0.5) * CELL, a = rnd() * Math.PI * 2;
+      const len = 4 + Math.floor(rnd() * 3);
+      tryBomb(x, y);
+      for (let n = 1; n < len; n++){
+        for (let t = 0; t < 10; t++){
+          const b = a + (rnd() - 0.5) * (0.8 + t * 0.6), nx = x + Math.cos(b) * 28, ny = y + Math.sin(b) * 28;
+          if (tryBomb(nx, ny)){ x = nx; y = ny; a = b; break; }
+        }
+      }
+    }
+  }
+  // 단단한 벽돌: 레벨이 오를수록 늘어난다. 18px 덩어리로 뭉치게 놓고, 가운데 못 자국으로 알아보게 한다
+  function placeHard(lv, rnd){
+    hard = new Uint8Array(grid.length);
+    if (mapKind === "boss") return;
+    // 평균 몇 겹인지: 레벨(최대 1겹)과 내 강화 수(최대 2겹)를 더한다. 강해진 만큼 벽돌도 단단해진다
+    const owned = Object.keys(PERKS).reduce((n, id) => n + perk(id), 0);
+    const avg = clamp((lv - 5) * 0.03, 0, 1) + owned * HARD_STEP, seed = new Map();
+    for (let i = 0; i < grid.length; i++){
+      if (grid[i] !== GREEN || gemOf.has(i) || bombOf.has(i)) continue;
+      const key = Math.floor((i % COLS) * CELL / 18) + "," + Math.floor(((i / COLS) | 0) * CELL / 18);
+      if (!seed.has(key)) seed.set(key, rnd());
+      hard[i] = clamp(Math.floor(avg * 2 * seed.get(key) + 0.35), 0, 6);
+    }
+  }
+  // 공·총알이 칸을 때린다: 단단하면 한 겹만 벗겨진다. 폭탄·왕볼·벙커버스터는 이 함수를 거치지 않고 바로 부순다
+  function hitCell(i){
+    if (hard[i] > 0){
+      hard[i]--; paintCell(i); idleT = 0;
+      if (flashes.length < 250) flashes.push({ x: (i % COLS) * CELL, y: ((i / COLS) | 0) * CELL + TOP, t: 0.06 });
+      brickBlip();
+      return;
+    }
+    breakCell(i);
+  }
+  function updateBombs(dt){
+    if (chainT > 0 && (chainT -= dt) <= 0) chainN = 0;
+    for (let i = bombQ.length - 1; i >= 0; i--){
+      const q = bombQ[i];
+      if ((q.at -= dt) > 0) continue;
+      bombQ.splice(i, 1);
+      chainN++; chainT = 0.8;
+      blast(q.x, TOP + q.ly, bombPx(), false);
+      blip(70 + chainN * 12, 0.3, "sawtooth", 0.1);
+      const gain = Math.round(50 * chainN * scoreMul());
+      score += gain;
+      pop("+" + gain, q.x, TOP + q.ly, 14, "#ffd23f", 0.7);
+      if (chainN >= 3){
+        pop("CHAIN ×" + chainN + "!", W / 2, fieldMidY() - 58, Math.min(38, 20 + chainN * 2), "#ff8c42", 1.0);
+        shake = Math.max(shake, Math.min(18, 6 + chainN * 1.5)); haptic(1);
+        if (chainN % 4 === 0) fireworks(2, q.x, TOP + q.ly);
+      }
+    }
+  }
+
+  // ── 보스전: 5레벨마다. 체력을 셋으로 나눠, 한 토막이 깎일 때마다 화를 내며 방패를 다시 세운다 ──
+  const isBoss = lv => lv % 5 === 0;
+  const BOSSES = [
+    { name: "STONE SKULL", colors: { a: "#e8e3d3", b: "#1b1b1b", c: "#ff4d4d" }, rows: [
+      "..aaaa", ".aaaaa", "aaaaaa", "abbbaa", "abcbaa", "abbbab", "aaaaab", ".aaaaa", "..abab", "..abab"] },
+    { name: "IRON CRAB", colors: { a: "#ff6b3d", b: "#1b1b1b", c: "#ffe066" }, rows: [
+      "aa....", "a.a..c", "aa...a", ".a..aa", ".aaaaa", "..acba", "..aaaa", ".aaaaa", "a.a.aa", "a.a..."] },
+    { name: "ONE-EYE", colors: { a: "#7bd34f", b: "#ffffff", c: "#c2185b" }, rows: [
+      "a..a..", ".a.aaa", "..aaaa", ".aaabb", "aaabbb", "aaabbc", "aaabbc", ".aaabb", "..aaaa", ".a.a.a"] }
+  ];
+  let boss = null;
+  function spawnBoss(lv){
+    const kind = BOSSES[(lv / 5 - 1) % BOSSES.length], dot = 9, hp = Math.round(D.boss * (1 + (lv / 5 - 1) * 0.25));
+    return { kind, dot, w: 12 * dot, h: kind.rows.length * dot, x: W / 2, y: TOP + ROWS * CELL * 0.34, dir: 1,
+      hp, max: hp, phase: 0, inv: 0, hitT: 0, atk: 4, t: 0, room: grid.slice() };
+  }
+  const inBoss = (x, y, pad) => boss && Math.abs(x - boss.x) < boss.w / 2 + pad && Math.abs(y - boss.y) < boss.h / 2 + pad;
+  function damageBoss(n, x, y){
+    if (!boss) return;
+    idleT = 0;
+    if (boss.inv > 0) return;
+    const floor = boss.max * (2 - boss.phase) / 3;
+    boss.hp = Math.max(floor, boss.hp - n); boss.hitT = 0.08;
+    score += Math.round(10 * n * scoreMul());
+    addCombo();
+    if (parts.length < 500) for (let j = 0; j < 3; j++){
+      parts.push({ x, y, vx: (Math.random() - .5) * 200, vy: (Math.random() - .5) * 200, t: 0, life: .35, c: boss.kind.colors.a, s: 3 });
+    }
+    if (boss.hp > floor) return;
+    if (boss.phase === 2){ killBoss(); return; }
+    // 화내기: 잠깐 무적, 충격파, 방패 다시 세우기
+    boss.phase++; boss.inv = 1.5; boss.atk = 1.5;
+    for (let i = 0; i < grid.length; i++) if (boss.room[i] === GREEN && grid[i] === EMPTY){ grid[i] = GREEN; paintCell(i); }
+    ring(boss.x, boss.y, "#ff1744", 220); ring(boss.x, boss.y, "#ffffff", 140);
+    shake = 16; redFlash = 0.2; haptic(2);
+    pop(boss.phase === 1 ? "ANGRY!" : "LAST RAGE!", W / 2, boss.y, 30, "#ff1744", 1.3);
+    blip(90, 0.6, "sawtooth", 0.12);
+    drops.push({ x: boss.x, y: boss.y, kind: "plus3" }, { x: clamp(boss.x + 50, 20, W - 20), y: boss.y, kind: "mega" });
+  }
+  function killBoss(){
+    const { x, y, w, h, kind } = boss;
+    boss = null;
+    for (let j = 0; j < 160 && parts.length < 1300; j++){
+      const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 380;
+      parts.push({ x: x + (Math.random() - .5) * w, y: y + (Math.random() - .5) * h, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+        t: 0, life: .8 + Math.random() * .9, c: [kind.colors.a, "#ffffff", "#ffd23f", "#ff1744"][j % 4], s: 4, g: 160 });
+    }
+    ring(x, y, "#ffffff", 300); ring(x, y, "#ffd23f", 200); ring(x, y, "#ff1744", 120);
+    boomFlash = 0.3; haptic(3);
+    blip(50, 1.1, "sawtooth", 0.18); blip(34, 1.3, "sine", 0.2);
+    lives = Math.min(D.lives + 3, lives + 1);
+    levelClear();
+    shake = 26;
+  }
+  function updateBoss(dt){
+    const b = boss;
+    b.t += dt;
+    if (b.inv > 0) b.inv -= dt;
+    if (b.hitT > 0) b.hitT -= dt;
+    b.x += b.dir * (45 + b.phase * 35) * dt;
+    const lim = CELL + b.w / 2 + 6;
+    if (b.x < lim){ b.x = lim; b.dir = 1; }
+    if (b.x > W - lim){ b.x = W - lim; b.dir = -1; }
+    // 방해: 라켓을 줄이는 아이템을 떨어뜨린다. 화날수록 잦다
+    if ((b.atk -= dt) <= 0){
+      b.atk = 5 - b.phase * 1.2;
+      for (let j = 0; j <= b.phase; j++) drops.push({ x: clamp(b.x + (j - b.phase / 2) * 60, 20, W - 20), y: b.y + b.h / 2, kind: "shrink" });
+      blip(200, 0.15, "square", 0.05);
+    }
+  }
+  // 공이 보스에 닿으면 튕기며 체력을 깎는다. 보스가 움직여 공을 덮치면 가까운 쪽으로 밀어낸다
+  function bossBounce(b, R){
+    if (!inBoss(b.x, b.y, R)) return;
+    const ox = boss.w / 2 + R - Math.abs(b.x - boss.x), oy = boss.h / 2 + R - Math.abs(b.y - boss.y);
+    if (ox < oy){ const s = Math.sign(b.x - boss.x) || 1; b.x += s * ox; b.vx = s * Math.abs(b.vx); }
+    else { const s = Math.sign(b.y - boss.y) || 1; b.y += s * oy; b.vy = s * Math.abs(b.vy); }
+    b.idle = 0; nudge(b);
+    damageBoss(1 + perk("power"), b.x, b.y);
+  }
+  function drawBoss(){
+    const { kind, dot, w, h } = boss, bob = Math.sin(boss.t * 3) * 3;
+    if (boss.inv > 0 && Math.floor(boss.inv * 12) % 2) ctx.globalAlpha = 0.45;
+    const x0 = boss.x - w / 2, y0 = boss.y - h / 2 + bob;
+    for (let r = 0; r < kind.rows.length; r++) for (let c = 0; c < 12; c++){
+      const ch = kind.rows[r][c < 6 ? c : 11 - c];
+      if (ch === ".") continue;
+      ctx.fillStyle = boss.hitT > 0 ? "#ffffff" : boss.phase === 2 && ch === "a" ? "#ff5a5f" : kind.colors[ch];
+      ctx.fillRect(x0 + c * dot, y0 + r * dot, dot - 0.6, dot - 0.6);
+    }
+    ctx.globalAlpha = 1;
+    // 체력 바: 세 토막
+    const bw = W - 28, y = TOP - 9;
+    ctx.fillStyle = "#3a1218"; ctx.fillRect(14, y, bw, 6);
+    ctx.fillStyle = boss.inv > 0 ? "#ffffff" : "#ff1744"; ctx.fillRect(14, y, bw * boss.hp / boss.max, 6);
+    ctx.fillStyle = "#1b1b1b"; ctx.fillRect(14 + bw / 3 - 1, y, 2, 6); ctx.fillRect(14 + bw * 2 / 3 - 1, y, 2, 6);
   }
 
   // ── 연출 도우미 ─────────────────────────────────────────
@@ -856,7 +1235,8 @@
   }
   function announceLevel(){
     pop("LEVEL " + level, W / 2, fieldMidY() - 30, 30, "#ffffff", 1.8);
-    pop(MAP_NAME[mapKind], W / 2, fieldMidY() + 4, 18, "#6cc02f", 1.8);
+    if (boss){ pop("WARNING! " + boss.kind.name, W / 2, fieldMidY() + 4, 18, "#ffd23f", 2.2); shake = 8; haptic(2); fanfare([196, 185, 196, 185], 160); }
+    else pop(MAP_NAME[mapKind], W / 2, fieldMidY() + 4, 18, "#6cc02f", 1.8);
     if (level > 1) pop("SPEED +" + Math.round(speedUp() * 100) + "%  ·  SCORE ×" + scoreMul().toFixed(1), W / 2, fieldMidY() + 32, 13, "#ffd23f", 1.8);
     // 해상도가 올라가는 레벨: 목숨 +1, 벙커버스터 +1
     if (level > 1 && tierOf(level - 1) < tier){
@@ -869,20 +1249,19 @@
     // 3단계부터는 레벨 시작 선물로 +3 공이 떨어진다
     if (tier >= 2) drops.push({ x: W / 2, y: TOP + ROWS * CELL + ITEM_R, kind: "plus3" });
   }
-  // 공이 초록 칸을 깨면: 칸이 8px 이하일 땐 십자 모양으로 같이 깬다 (깨지는 면적 유지)
+  // 공이 초록 칸을 때리면 둘레 칸도 함께 때린다 (해상도가 올라가도 깨지는 면적 유지)
   function crack(i){
-    breakCell(i);
-    if (CELL > 8) return;
-    const x = i % COLS;
-    for (const j of [i - 1, i + 1, i - COLS, i + COLS]){
-      if (j < 0 || j >= grid.length || grid[j] !== GREEN) continue;
-      if ((j === i - 1 && x === 0) || (j === i + 1 && x === COLS - 1)) continue;
-      breakCell(j);
+    // 깨지는 범위: 칸이 작으면 십자 5칸, 묵직한 공이면 반경이 더 넓어진다
+    const R = perk("power") ? Math.max(CELL, 7 + 2.5 * perk("power")) : CELL > 8 ? 0 : CELL;
+    const n = Math.ceil(R / CELL), cx = i % COLS, cy = (i / COLS) | 0;
+    for (let y = Math.max(0, cy - n); y <= Math.min(ROWS - 1, cy + n); y++) for (let x = Math.max(0, cx - n); x <= Math.min(COLS - 1, cx + n); x++){
+      const j = y * COLS + x;
+      if (grid[j] === GREEN && Math.hypot(x - cx, y - cy) * CELL <= R + 0.01) hitCell(j);
     }
   }
 
   // ── 게임 흐름 ───────────────────────────────────────────
-  const baseW = () => D.paddle;
+  const baseW = () => D.paddle * (1 + 0.12 * perk("wide"));
   const speedUp = () => Math.min((level - 1) * 0.03, 0.45);   // 레벨마다 3%씩 조금씩, 16레벨에 45%로 최대
   const clearBonus = () => Math.round((1000 + level * 200) * scoreMul());
   const ballSpeed = () => D.speed * (1 + speedUp());
@@ -900,15 +1279,23 @@
     game.diff = settings.diff; D = DIFF[game.diff];
     score = 0; level = startLevel || reachedOf(game.diff); lives = D.lives; assisted = settings.auto;
     missiles = 0; strike = null; fwQueue = []; pops = [];
+    perks = startLevel ? {} : loadPerks(game.diff);
     paddle.w = baseW(); paddle.x = paddle.target = W / 2;
-    buildLevel(level); resetBall(); announceLevel();
     hidePanel();
+    buildLevel(level);
+    // 강화가 생기기 전에 깬 레벨이 있으면 먼저 몇 장 골라 놓고 시작한다
+    if (level > 1 && !Object.keys(perks).length){ balls = []; openPick(Math.min(3, level - 1), "same"); return; }
+    resetBall(); announceLevel();
   }
   function launch(){
     const b = balls[0];
     if (!b || !b.stuck) return;
     const a = -Math.PI / 2 + (Math.random() - 0.5) * 0.5, s = ballSpeed();
     b.stuck = false; b.vx = Math.cos(a) * s; b.vy = Math.sin(a) * s;
+    for (let j = 1; j <= perk("multi"); j++){                 // 공 하나 더: 좌우로 벌려 함께 나간다
+      const a2 = a + (j % 2 ? 1 : -1) * Math.ceil(j / 2) * 0.22;
+      balls.push({ x: b.x, y: b.y, vx: Math.cos(a2) * s, vy: Math.sin(a2) * s, stuck: false });
+    }
     state = "play";
     blip(520, 0.07, "square", 0.05);
   }
@@ -936,8 +1323,9 @@
     score += clearGain;
     drops = []; shots = [];
     state = "clear"; timer = 0; shake = 10 + speedMul * 4;
+    store.set("coredrill.level." + game.diff, Math.max(reachedOf(game.diff), level + 1));   // 클리어한 레벨은 인정한다
     const y0 = fieldMidY();
-    pop(TIERS[tier].title, W / 2, y0 - 40, 30 + tier * 3, ["#ffd23f", "#3ec1d3", "#9b5de5", "#ff8c42", "#ff4fa3"][tier], 2.4);
+    pop(mapKind === "boss" ? "BOSS DOWN!" : TIERS[tier].title, W / 2, y0 - 40, 30 + tier * 3, ["#ffd23f", "#3ec1d3", "#9b5de5", "#ff8c42", "#ff4fa3"][tier], 2.4);
     const t = Math.floor(levelT);
     pop("TIME " + Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"), W / 2, y0 - 8, 14, "#ffffff", 2.4);
     if (speedMul === 3) pop("LIGHTNING! ×3", W / 2, y0 + 20, 28, "#ffe066", 2.4);
@@ -966,8 +1354,23 @@
     }
     if (flashes.length < 250) flashes.push({ x: x - CELL / 2, y: y - CELL / 2, t: 0 });
   }
+  function addCombo(){
+    // 콤보: 0.6초 안에 이어서 깨면 쌓이고, 단계마다 크게 알린다
+    combo = comboT > 0 ? combo + 1 : 1; comboT = 0.6;
+    if (comboIdx < COMBO_STEPS.length && combo >= COMBO_STEPS[comboIdx]){
+      comboIdx++;
+      const hot = ["#ffffff", "#ffd23f", "#ff8c42", "#ff5a5f", "#e040fb"][Math.min(comboIdx - 1, 4)];
+      pop("COMBO " + combo + "!", W / 2, fieldMidY(), 24 + comboIdx * 4, hot, 1.0);
+      shake = Math.max(shake, 3 + comboIdx * 1.5);
+      fanfare([660, 880, 1320].slice(0, 1 + Math.min(comboIdx, 2)), 60);
+      fireworks(Math.min(comboIdx, 5));
+      haptic(1);
+    }
+  }
   function breakCell(i){
     grid[i] = EMPTY; paintCell(i);
+    const bomb = bombOf.get(i);
+    if (bomb && !bomb.done){ bomb.done = true; bombQ.push({ x: bomb.x, ly: bomb.ly, at: 0.09 }); }
     // 박힌 아이템 자리까지 파고들었으면 풀려나 떨어진다
     const gem = gemOf.get(i);
     if (gem && !gem.taken){
@@ -980,25 +1383,16 @@
     }
     broken++; score += Math.round(10 * scoreMul()); idleT = 0;
     if (parts.length < 500) burst(i, 3);
-    // 콤보: 0.6초 안에 이어서 깨면 쌓이고, 단계마다 크게 알린다
-    combo = comboT > 0 ? combo + 1 : 1; comboT = 0.6;
-    if (comboIdx < COMBO_STEPS.length && combo >= COMBO_STEPS[comboIdx]){
-      comboIdx++;
-      const hot = ["#ffffff", "#ffd23f", "#ff8c42", "#ff5a5f", "#e040fb"][Math.min(comboIdx - 1, 4)];
-      pop("COMBO " + combo + "!", W / 2, fieldMidY(), 24 + comboIdx * 4, hot, 1.0);
-      shake = Math.max(shake, 3 + comboIdx * 1.5);
-      fanfare([660, 880, 1320].slice(0, 1 + Math.min(comboIdx, 2)), 60);
-      fireworks(Math.min(comboIdx, 5));
-      haptic(1);
-    }
+    addCombo();
+    if (mapKind === "boss"){ brickBlip(); return; }          // 보스전은 진행률 대신 보스 체력을 본다
     const prog = broken / (totalGreen * CLEAR_AT);
     if (milestone < 1 && prog >= 0.5){ milestone = 1; pop("HALF WAY!", W / 2, fieldMidY() + 40, 22, "#3ec1d3", 1.3); }
     if (milestone < 2 && prog >= 0.75){ milestone = 2; pop("75%!", W / 2, fieldMidY() + 40, 26, "#3ec1d3", 1.3); }
     const left = totalGreen - broken;
     if (milestone < 3 && left > 0 && left <= lastN()){ milestone = 3; pop("LAST " + left + "!", W / 2, fieldMidY() + 40, 26, "#ffffff", 1.3); haptic(1); }
     brickBlip();
-    // 우연히 나오는 아이템은 줄였다(40%). 아이템은 주로 박힌 자리를 파고들어 얻는다
-    if (Math.random() < D.drop * 0.4 * itemBoost() * CELL * CELL / 144 && drops.length < 12){   // 면적당 확률은 해상도와 무관
+    // 우연히 나오는 아이템은 적다(DROP_RATE). 아이템은 주로 박힌 자리를 파고들어 얻는다
+    if (Math.random() < D.drop * DROP_RATE * (1 + 0.3 * perk("luck")) * itemBoost() * CELL * CELL / 144 && drops.length < 12){   // 면적당 확률은 해상도와 무관
       const r = Math.random();
       const kind = Math.random() < D.bad ? "shrink" : pickGood(r);
       drops.push({ x: (i % COLS) * CELL + CELL / 2, y: ((i / COLS) | 0) * CELL + TOP + CELL / 2, kind });
@@ -1006,30 +1400,32 @@
   }
   // 좋은 아이템 비율. 무기 서열(레이저 < 관통 < 왕볼 < 벙커버스터)이 높을수록 드물다
   function pickGood(r){
-    return r < 0.50 ? "plus3" : r < 0.63 ? "wide" : r < 0.77 ? "laser" : r < 0.87 ? "pierce" : r < 0.95 ? "mega" : "missile";
+    return r < 0.40 ? "plus3" : r < 0.56 ? "wide" : r < 0.74 ? "laser" : r < 0.86 ? "pierce" : r < 0.95 ? "mega" : "missile";
   }
   function applyItem(kind){
     const before = balls.length;
     if (kind === "plus3"){
       // 날아가는 공마다 그 자리에서 3개로 갈라져 부채꼴로 퍼진다 (왕볼에서는 보통 공이 갈라져 나온다)
+      // 이미 많으면 한 번에 SPLIT_MAX개까지만 늘려 순식간에 끝나지 않게 한다
+      const room = Math.min(MAX_BALLS, balls.length + SPLIT_MAX);
       for (const b of balls.slice()){
-        if (b.stuck) continue;
+        if (b.stuck || balls.length >= room) continue;
         const sp = Math.hypot(b.vx, b.vy), a0 = Math.atan2(b.vy, b.vx);
         for (const da of [-0.4, 0.4]){
-          if (balls.length >= MAX_BALLS) break;
+          if (balls.length >= room) break;
           balls.push({ x: b.x, y: b.y, vx: Math.cos(a0 + da) * sp, vy: Math.sin(a0 + da) * sp, stuck:false });
         }
         ring(b.x, b.y, ITEMS.plus3.color, 26);
       }
     }
-    else if (kind === "wide"){ sizeMul = 1.5; sizeT = 12; }
+    else if (kind === "wide"){ sizeMul = 1.5; sizeT = 12 * durMul(); }
     else if (kind === "shrink"){ sizeMul = 0.6; sizeT = 10; }
-    else if (kind === "pierce"){ pierceT = 6; }
-    else if (kind === "laser"){ laserT = 8; }
+    else if (kind === "pierce"){ pierceT = 5 * (1 + 0.15 * perk("long")); }
+    else if (kind === "laser"){ laserT = 8 * durMul(); }
     else if (kind === "missile"){ missiles = Math.min(MISSILE_MAX, missiles + 1); haptic(1); }
     else if (kind === "mega" && balls.length < MAX_BALLS){
       const s = ballSpeed(), a = -Math.PI / 2 + (Math.random() - 0.5) * 0.6;
-      balls.push({ x: paddle.x, y: PADDLE_Y - MEGA_R - 2, vx: Math.cos(a) * s, vy: Math.sin(a) * s, stuck:false, mega: MEGA_TIME, r: MEGA_R });
+      balls.push({ x: paddle.x, y: PADDLE_Y - MEGA_R - 2, vx: Math.cos(a) * s, vy: Math.sin(a) * s, stuck:false, mega: MEGA_TIME * durMul(), r: MEGA_R });
       shake = Math.max(shake, 6); haptic(1);
     }
     const label = { plus3:"SPLIT!", laser:"LASER!", missile:"BUNKER BUSTER +1", mega:"MEGA BALL!", wide:"WIDE!", pierce:"PIERCE!", shrink:"SHRINK..." }[kind];
@@ -1069,6 +1465,7 @@
       if (xx < 0 || xx >= COLS || yy < 0 || yy >= ROWS || dx * dx + dy * dy > r * r) continue;
       smash(yy * COLS + xx);
     }
+    if (inBoss(x, y, rPx * 0.7)) damageBoss(big ? Math.round(boss.max * 0.15) : 6, x, y);
     const n = big ? 40 : 14;
     for (let j = 0; j < n && parts.length < 1000; j++){
       const a = Math.random() * Math.PI * 2, v = (big ? 160 : 90) + Math.random() * (big ? 300 : 160);
@@ -1103,6 +1500,7 @@
       }
       if (n > best){ best = n; bx = (cx + 0.5) * CELL; by = TOP + (cy + 0.5) * CELL; }
     }
+    if (boss){ bx = boss.x; by = boss.y; }                   // 보스전에서는 보스를 겨눈다
     missiles--;
     // 2차 폭발 네 곳: 주 폭발 둘레에 연달아
     const sec = [];
@@ -1149,7 +1547,10 @@
       const i = cellAt(px, py);
       if (i < 0) continue;
       if (grid[i] === WALL) bounce = true;
-      else { crack(i); b.idle = 0; if (pierceT <= 0) bounce = true; }
+      else if (pierceT > 0){                                   // 관통: 튕기지 않고 지나가는 칸을 한 번씩만 때린다
+        if (b.last !== i){ b.last = i; hitCell(i); b.idle = 0; }
+      }
+      else { crack(i); b.idle = 0; bounce = true; }
     }
     return bounce;
   }
@@ -1184,8 +1585,12 @@
   }
   function stepBall(b, dt){
     const R = b.r || BALL_R;
-    if (b.mega) megaStep(b, dt);
+    if (b.mega){
+      megaStep(b, dt);
+      if (inBoss(b.x, b.y, R) && performance.now() - (b.bossAt || 0) > 150){ b.bossAt = performance.now(); damageBoss(4, b.x, b.y); }   // 왕볼은 뚫고 지나며 갈아 버린다
+    }
     else {
+      if (boss) bossBounce(b, BALL_R);
       const o = BALL_R * 0.7;
       const nx = b.x + b.vx * dt;
       if (b.vx){
@@ -1225,6 +1630,7 @@
   }
   // 아래에서 곧장 보이는 초록 칸이 있는 열 중 하나를 골라 그 x를 돌려준다
   function pickAim(){
+    if (boss && Math.random() < 0.7) return boss.x;
     const cols = [];
     for (let x = 1; x < COLS - 1; x++){
       for (let y = ROWS - 1; y >= 0; y--){
@@ -1310,10 +1716,13 @@
         }
       }
       if ((timer += dt) > 2.4){
-        level++;
-        store.set("coredrill.level." + game.diff, Math.max(reachedOf(game.diff), level));   // 클리어한 레벨은 인정한다
-        buildLevel(level); resetBall(); announceLevel();
+        balls = [];
+        openPick(mapKind === "boss" ? 2 : 1, "next");         // 보스를 잡으면 두 장
       }
+      return;
+    }
+    if (state === "pick"){
+      if (settings.auto && (timer += dt) > 3) takePick((Math.random() * Math.min(3, pickOpts.length)) | 0);
       return;
     }
     if (state === "over"){
@@ -1347,8 +1756,9 @@
     // 아이템은 시간이 갈수록 많아진다: 깰 때 나오는 확률이 오르고(itemBoost),
     // 40초부터는 아이템이 떨어지기 시작해 간격이 9초에서 1.2초까지 점점 짧아지며 센 무기 비중도 커진다
     levelT += dt;
-    if (levelT > RAIN_FROM && (rainT -= dt) <= 0){
-      const k = levelT - RAIN_FROM;
+    const rainFrom = boss ? 8 : RAIN_FROM;                    // 보스전은 무기를 일찍 준다
+    if (levelT > rainFrom && (rainT -= dt) <= 0){
+      const k = (levelT - rainFrom) * (boss ? 2 : 1);
       rainT = Math.max(1.2, 9 - k / 15);
       const strong = Math.random() < Math.min(0.55, k / 220);
       const kinds = strong ? ["mega", "missile", "mega"] : ["plus3", "laser", "pierce", "plus3"];
@@ -1356,7 +1766,10 @@
     }
 
     // 벙커버스터 진행, 자동 진행은 막히거나 꽉 차면 쏜다
+    updateBombs(dt);
     if (strike) updateStrike(dt);
+    if (boss) updateBoss(dt);
+    if (state !== "play") return;                             // 보스가 쓰러졌다
     if (settings.auto && missiles > 0 && !strike && (idleT > 5 || missiles >= MISSILE_MAX)) fireMissile();
 
     // 레이저: 패들 양 끝에서 자동으로 쏘고, 총알은 처음 닿는 칸에서 사라진다
@@ -1375,14 +1788,17 @@
       for (let k2 = 0; k2 < 2 && !gone; k2++){
         s.y -= SHOT_SPEED * dt / 2;
         const c = cellAt(s.x, s.y);
-        if (c >= 0){ if (grid[c] === GREEN) breakCell(c); gone = true; }
+        if (inBoss(s.x, s.y, 0)){ damageBoss(1, s.x, s.y); gone = true; }
+        else if (c >= 0){ if (grid[c] === GREEN) hitCell(c); gone = true; }
         else if (s.y < TOP) gone = true;
       }
+      if (state !== "play") return;                          // 이 총알이 보스를 쓰러뜨렸다
       if (gone) shots.splice(i, 1);
     }
 
     // 막판 도움: 마지막 몇 칸을 8초 동안 못 깨면 벙커버스터를 준다 (남은 칸 쪽으로 자동 조준된다)
-    const leftNow = totalGreen - broken;
+    if (state !== "play") return;
+    const leftNow = mapKind === "boss" ? 0 : totalGreen - broken;
     if (leftNow > 0 && leftNow <= lastN() && idleT > 8){
       idleT = 0;
       missiles = Math.min(MISSILE_MAX, missiles + 1);
@@ -1400,6 +1816,7 @@
     for (let i = drops.length - 1; i >= 0; i--){
       const d = drops[i];
       d.y += ITEM_SPEED * dt;
+      if (perk("magnet") && ITEMS[d.kind].good && d.y > PADDLE_Y - 260) d.x += clamp(paddle.x - d.x, -1, 1) * 45 * perk("magnet") * dt;
       if (d.y + ITEM_R >= PADDLE_Y && d.y - ITEM_R <= PADDLE_Y + PADDLE_H && Math.abs(d.x - paddle.x) < half + ITEM_R){
         applyItem(d.kind); drops.splice(i, 1);
       } else if (d.y > H + ITEM_R) drops.splice(i, 1);
@@ -1412,9 +1829,16 @@
       if (b.mega && (b.mega -= dt) <= 0){ b.mega = 0; b.r = 0; }   // 시간이 다 된 왕볼은 보통 공으로
       const steps = Math.max(1, Math.ceil(Math.hypot(b.vx, b.vy) * dt / 3));
       for (let s = 0; s < steps; s++) stepBall(b, dt / steps);
+      if (state !== "play") return;                            // 이 공이 보스를 쓰러뜨렸다
+      // 안전망: 마지막 공이 라켓 아래로 빠지면 되튕긴다
+      if (netLeft > 0 && balls.length === 1 && b.vy > 0 && b.y > PADDLE_Y + 30){
+        netLeft--; b.y = PADDLE_Y + 28; b.vy = -Math.abs(b.vy); b.aim = null;
+        pop("SAVE!", b.x, PADDLE_Y - 20, 20, "#3ec1d3", 1); ring(b.x, PADDLE_Y + 30, "#3ec1d3", 80); haptic(1);
+        blip(700, 0.15, "triangle", 0.07);
+      }
       if (b.y > H + BALL_R * 2) balls.splice(i, 1);
     }
-    if (broken >= totalGreen * CLEAR_AT){ levelClear(); return; }
+    if (mapKind !== "boss" && broken >= totalGreen * CLEAR_AT){ levelClear(); return; }
     if (balls.length === 0) loseLife();
   }
 
@@ -1477,7 +1901,7 @@
     ctx.globalAlpha = 1;
 
     // 막판: 남은 초록 칸이 하얗게 깜빡여 어디가 남았는지 보인다
-    const left = totalGreen - broken;
+    const left = mapKind === "boss" ? 0 : totalGreen - broken;
     if ((state === "play" || state === "ready") && left > 0 && left <= lastN()){
       ctx.strokeStyle = "rgba(255,255,255," + (0.45 + 0.45 * Math.sin(performance.now() / 120)) + ")";
       ctx.lineWidth = 1.5;
@@ -1487,6 +1911,7 @@
       ctx.lineWidth = 1;
     }
 
+    if (boss) drawBoss();
     for (const d of drops) drawItem(d);
 
     for (const p of parts){
@@ -1519,6 +1944,13 @@
     // 레이저 총알
     ctx.fillStyle = ITEMS.laser.color;
     for (const s of shots) ctx.fillRect(s.x - 1, s.y - 8, 2, 8);
+
+    // 안전망
+    if (netLeft > 0 && (state === "play" || state === "ready")){
+      ctx.strokeStyle = "#3ec1d3"; ctx.globalAlpha = 0.6; ctx.lineWidth = 1.5; ctx.setLineDash([3, 5]);
+      ctx.beginPath(); ctx.moveTo(8, PADDLE_Y + 33); ctx.lineTo(W - 8, PADDLE_Y + 33); ctx.stroke();
+      ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.lineWidth = 1;
+    }
 
     // 패들 (레이저 중이면 양 끝에 포신)
     ctx.fillStyle = COL.paddle;
@@ -1572,8 +2004,9 @@
       ctx.globalAlpha = Math.min(1, (p.life - p.t) / 0.3);
       ctx.save();
       ctx.translate(p.x, p.y - p.t * 18);
-      ctx.scale(sc, sc);
       ctx.font = p.size + 'px Silkscreen, ui-monospace, monospace';
+      const fit = Math.min(1, (W - 28) / ctx.measureText(p.text).width) || 1;     // 긴 글자는 화면 폭에 맞춰 줄인다
+      ctx.scale(sc * fit, sc * fit);
       ctx.lineWidth = 5; ctx.strokeStyle = "rgba(0,0,0,.75)";
       ctx.strokeText(p.text, 0, p.size * 0.35);
       ctx.fillStyle = p.color;
@@ -1584,7 +2017,7 @@
 
     // 진행 바
     const by = H - safeBot - 14, bw = W - 28;
-    const prog = clamp(broken / (totalGreen * CLEAR_AT), 0, 1);
+    const prog = mapKind === "boss" ? (boss ? 1 - boss.hp / boss.max : 1) : clamp(broken / (totalGreen * CLEAR_AT), 0, 1);
     ctx.fillStyle = COL.track; roundRect(14, by, bw, 4, 2);
     if (prog > 0){ ctx.fillStyle = COL.bar; roundRect(14, by, Math.max(4, bw * prog), 4, 2); }
     if ((state === "play" || state === "ready") && left > 0 && left <= lastN()){
@@ -1635,6 +2068,8 @@
     $("hapticSw2").setAttribute("aria-checked", String(settings.haptic));
     $("diffNote").textContent = panelMode === "pause" && settings.diff !== game.diff ? "새 게임부터 적용" : "";
     $("bestLine").textContent = "최고 기록 (" + DIFF[settings.diff].name + ") " + bestOf(settings.diff).toLocaleString();
+    const own = panelMode === "menu" || settings.diff !== game.diff ? loadPerks(settings.diff) : perks;
+    $("perkLine").textContent = Object.keys(own).filter(id => PERKS[id]).map(id => PERKS[id].name + " " + own[id]).join(" · ").replace(/ (?=\d)/g, "\u00a0");
     // 버튼: 저장된 진행이 있으면 그 레벨부터 이어하기, 아래에 1레벨부터
     const lv = reachedOf(settings.diff), primary = $("primaryBtn"), secondary = $("secondaryBtn");
     if (panelMode === "pause"){
@@ -1648,7 +2083,7 @@
   function showPanel(mode, isBest){
     panelMode = mode;
     const sub = $("panelSub");
-    if (mode === "menu") sub.textContent = "공으로 초록 벽돌밭을 갉아먹어요";
+    if (mode === "menu") sub.textContent = "공으로 벽돌밭을 갉아먹어요";
     else if (mode === "pause") sub.textContent = "일시정지";
     else sub.textContent = (isBest ? "최고 기록! " : "게임 오버 · ") + score.toLocaleString() + "점";
     renderPanel();
@@ -1696,6 +2131,7 @@
   });
   $("secondaryBtn").addEventListener("click", () => { audio(); panelMode === "pause" ? newGame() : newGame(1); });
   $("pauseBtn").addEventListener("click", () => { audio(); pause(); });
+  for (let j = 0; j < 3; j++) $("pick" + j).addEventListener("click", () => { audio(); takePick(j); });
   $("missileBtn").addEventListener("click", () => { audio(); fireMissile(); });
   $("hapticSw2").addEventListener("click", () => {
     settings.haptic = !settings.haptic; saveSettings(); renderPanel();
@@ -1745,7 +2181,7 @@
   // ── 화면 켜짐 유지: 게임이 진행 중일 때만 화면이 어두워지거나 잠기지 않게 한다 ──
   let wakeLock = null, wakePending = false, wakeRetryAt = 0;
   function syncWakeLock(now){
-    const want = !document.hidden && (state === "play" || state === "ready" || state === "clear" || (state === "over" && settings.auto));
+    const want = !document.hidden && (state === "play" || state === "ready" || state === "clear" || ((state === "over" || state === "pick") && settings.auto));
     if (want && !wakeLock && !wakePending && now >= wakeRetryAt && navigator.wakeLock){
       wakePending = true;
       navigator.wakeLock.request("screen").then(lock => {
