@@ -20,7 +20,7 @@ module.exports = function boot(settings, storage = {}, hook = "", tweak = []){
   const sb = { document: { getElementById: getEl, createElement: () => el("x"), addEventListener(){} }, navigator: {},
     localStorage: { getItem: k => storage[k] ?? null, setItem: (k, v) => { storage[k] = v; } },
     getComputedStyle: () => ({ paddingTop: "47px", paddingBottom: "34px" }), performance: { now: () => now },
-    requestAnimationFrame: f => rafQ.push(f), addEventListener(){}, devicePixelRatio: 3, setTimeout: () => 0, console };
+    requestAnimationFrame: f => rafQ.push(f), addEventListener(){}, devicePixelRatio: 3, setTimeout: () => 0, console, ResizeObserver: class { observe(){} } };
   sb.window = sb;
   vm.runInNewContext(script, sb);
   const step = n => { for (let f = 0; f < n; f++){ now += 1000 / 60; const q = rafQ; rafQ = []; for (const cb of q) cb(now); } };
